@@ -107,15 +107,14 @@
   }
   // frases de remanejamento: "foram medidos X no relatorio Y ... medir Z"
   function remanejamento(hdr, rows) {
-    var txt = [];
+    var txt = [], out = [], seen = {};
     hdr.forEach(function (h) { txt.push(String(h.value || '')); });
-    rows.forEach(function (r) { [resp(r), r.observation, r.description].forEach(function (s) { if (s && String(s).length > 12) txt.push(String(s)); }); });
-    var out = [], seen = {};
-    txt.forEach(function (t) {
-      if (/(medid[oa]s?|medir|medicao)/i.test(norm(t)) && /relat/.test(norm(t)) && /\d/.test(t)) {
-        var k = t.slice(0, 120); if (!seen[k]) { seen[k] = 1; out.push(t.replace(/\s+/g, ' ').slice(0, 220)); }
-      }
-    });
+    var livres = [];
+    rows.forEach(function (r) { [resp(r), r.description].forEach(function (s) { if (s && String(s).length > 8) livres.push(String(s)); }); if (r.observation && String(r.observation).length > 2) livres.push('@@' + String(r.observation)); });
+    var temQtd = /\d[\d.,]*\s*(m\u00b2|m\u00b3|m2|m3|kg|un\b|und\b|unid|m\b|metros?)/i;
+    var palavras = /(medi|relat|execut|apropri|total|quant|aplic)/;
+    txt.forEach(function (t) { if (/(medid[oa]s?|medir|medicao)/i.test(norm(t)) && /relat/.test(norm(t)) && /\d/.test(t)) { var k = t.slice(0, 120); if (!seen[k]) { seen[k] = 1; out.push(t.replace(/\s+/g, ' ').slice(0, 220)); } } });
+    livres.forEach(function (t) { var deObs = t.indexOf('@@') === 0; if (deObs) t = t.slice(2); if (temQtd.test(t) && (deObs || palavras.test(norm(t))) && !/^\+?-?\d[\d.,]*\s*[a-z\u00b2\u00b3]{0,3}\.?$/i.test(t.trim())) { var k = t.slice(0, 120); if (!seen[k]) { seen[k] = 1; out.push(t.replace(/\s+/g, ' ').slice(0, 220)); } } });
     return out;
   }
 
@@ -176,7 +175,7 @@
   var old = document.getElementById('sgpq_box'); if (old) old.remove();
   var box = document.createElement('div'); box.id = 'sgpq_box';
   box.style.cssText = 'position:fixed;top:60px;right:20px;width:420px;z-index:99999;background:#fff;border:2px solid #1f4e79;border-radius:8px;padding:12px;font:13px Arial;box-shadow:0 4px 16px #0006';
-  box.innerHTML = '<b>SGP Qtd (somente leitura)</b><br>Cole a lista de relatorios (um por linha) e clique em Ler.<br>' +
+  box.innerHTML = '<b>SGP Qtd v1.1 (somente leitura)</b><br>Cole a lista de relatorios (um por linha) e clique em Ler.<br>' +
     'Codigo do usuario SGP: <input id="sgpq_u" size="8" value="' + CFG.userId + '"> (so muda se for outro usuario)<br>' +
     '<textarea id="sgpq_t" style="width:100%;height:150px;margin:6px 0"></textarea><button id="sgpq_b">Ler e baixar CSV</button> <button id="sgpq_x">Fechar</button><div id="sgpq_s" style="margin-top:6px"></div>';
   document.body.appendChild(box);
