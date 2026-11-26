@@ -177,7 +177,7 @@
   box.style.cssText = 'position:fixed;top:60px;right:20px;width:420px;z-index:99999;background:#fff;border:2px solid #1f4e79;border-radius:8px;padding:12px;font:13px Arial;box-shadow:0 4px 16px #0006';
   box.innerHTML = '<b>SGP Qtd v1.1 (somente leitura)</b><br>Cole a lista de relatorios (um por linha) e clique em Ler.<br>' +
     'Codigo do usuario SGP: <input id="sgpq_u" size="8" value="' + CFG.userId + '"> (so muda se for outro usuario)<br>' +
-    '<textarea id="sgpq_t" style="width:100%;height:150px;margin:6px 0"></textarea><button id="sgpq_b">Ler e baixar CSV</button> <button id="sgpq_x">Fechar</button><div id="sgpq_s" style="margin-top:6px"></div>';
+    '<textarea id="sgpq_t" style="width:100%;height:150px;margin:6px 0"></textarea><button id="sgpq_b">Ler e baixar CSV</button> <button id="sgpq_x">Fechar</button><div id="sgpq_s" style="margin-top:6px"></div><div style="margin-top:8px;font-size:11px;color:#555">Elaborado por: Dennis Ribeiro</div>';
   document.body.appendChild(box);
   document.getElementById('sgpq_x').onclick = function () { box.remove(); };
   document.getElementById('sgpq_b').onclick = async function () {
