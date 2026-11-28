@@ -64,6 +64,11 @@
     });
     return out;
   }
+  function volTotal(rows) {
+    var re = /volume\s+total\s*[=:]?\s*(\d[\d.]*(?:,\d+)?)\s*(m\u00b3|m3)/i, i, j, f, m;
+    for (i = 0; i < rows.length; i++) { f = [resp(rows[i]), rows[i].observation, rows[i].description]; for (j = 0; j < f.length; j++) { m = f[j] && String(f[j]).match(re); if (m) return { n: parseNum(m[1]), u: 'm\u00b3', q: 'Volume Total (texto)', a: m[0] }; } }
+    return null;
+  }
   function extract(type, hdr, rows) {
     var av = [], res = { qtd: '', unid: '', campo: '' };
     function amb(t) { var m = String(t).match(/(^|[^\d.,])(\d{1,3}\.\d{3})($|[^\d.,])/); if (m) av.push('VALOR AMBIGUO "' + m[2] + '": lido como milhar; se for decimal, ajustar a mao'); }
@@ -77,10 +82,15 @@
     } else if (type === 'RIMSI' || type === 'RIMII') {
       var mem = rows.filter(function (r) { return /memoria de calculo/.test(norm(r.question)) && resp(r); })[0];
       if (mem) {
-        var t = resp(mem), re = /(\d[\d.]*(?:,\d+)?)\s*(kg|m)\b/gi, m, all = [];
-        while ((m = re.exec(t))) all.push({ n: parseNum(m[1]), u: m[2].toLowerCase() });
-        if (all.length) { res.qtd = all[0].n; res.unid = all[0].u; res.campo = 'memoria de calculo'; if (all.length > 1) av.push('varios valores na memoria: conferir (' + t.slice(0, 80) + ')'); }
-        else av.push('memoria sem kg/m: ' + t.slice(0, 80));
+        var t = resp(mem); amb(t);
+        var par = t.match(/\(\s*(\d[\d.]*(?:,\d+)?)\s*(kg|metros?|m)\s*\)/i);
+        if (par) { res.qtd = parseNum(par[1]); res.unid = /^kg$/i.test(par[2]) ? 'kg' : 'm'; res.campo = 'memoria de calculo (valor entre parenteses)'; }
+        else {
+          var re = /(\d[\d.]*(?:,\d+)?)\s*(kg|metros?|m)\b/gi, m, all = [];
+          while ((m = re.exec(t))) all.push({ n: parseNum(m[1]), u: /^kg$/i.test(m[2]) ? 'kg' : 'm' });
+          if (all.length) { res.qtd = all[0].n; res.unid = all[0].u; res.campo = 'memoria de calculo'; if (all.length > 1) av.push('varios valores na memoria: conferir (' + t.slice(0, 80) + ')'); }
+          else av.push('memoria sem kg/m: ' + t.slice(0, 80));
+        }
       } else av.push('sem memoria de calculo');
     } else if (type === 'RIR') {
       c = pick(rows, /quantidade recebida/)[0] || pick(rows, /^quantidade$/)[0];
@@ -96,6 +106,7 @@
         var cs = pick(rows, rules[type]);
         if (!cs.length && type === 'LARM') cs = pick(rows, /peso total/);
         if (!cs.length && type === 'GRACIM') cs = pick(rows, /quantidade de aplicacao/);
+        if (!cs.length && type === 'CONC') { var vt = volTotal(rows); if (vt) { cs = [vt]; av.push('usado Volume Total do texto (sem campo Volume Executado)'); } }
         if (cs.length) { take(cs[0]); if (cs.length > 1) av.push('mais de um campo: ' + cs.slice(1, 3).map(function (z) { return z.q.slice(0, 30) + '=' + z.a.slice(0, 15); }).join('; ')); }
         else av.push('campo de quantidade nao encontrado');
       } else if (/^(PPT|RIPBE|CIME1|RID)$/.test(type)) av.push('tipo sem campo de quantidade');
@@ -177,7 +188,7 @@
   var old = document.getElementById('sgpq_box'); if (old) old.remove();
   var box = document.createElement('div'); box.id = 'sgpq_box';
   box.style.cssText = 'position:fixed;top:60px;right:20px;width:420px;z-index:99999;background:#fff;border:2px solid #1f4e79;border-radius:8px;padding:12px;font:13px Arial;box-shadow:0 4px 16px #0006';
-  box.innerHTML = '<b>SGP Qtd v1.2 (somente leitura)</b><br>Cole a lista de relatorios (um por linha) e clique em Ler.<br>' +
+  box.innerHTML = '<b>SGP Qtd v1.4 (somente leitura)</b><br>Cole a lista de relatorios (um por linha) e clique em Ler.<br>' +
     'Codigo do usuario SGP: <input id="sgpq_u" size="8" value="' + CFG.userId + '"> (so muda se for outro usuario)<br>' +
     '<textarea id="sgpq_t" style="width:100%;height:150px;margin:6px 0"></textarea><button id="sgpq_b">Ler e baixar CSV</button> <button id="sgpq_x">Fechar</button><div id="sgpq_s" style="margin-top:6px"></div><div style="margin-top:8px;font-size:11px;color:#555">Elaborado por: Dennis Ribeiro</div>';
   document.body.appendChild(box);
