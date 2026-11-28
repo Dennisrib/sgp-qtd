@@ -66,11 +66,12 @@
   }
   function extract(type, hdr, rows) {
     var av = [], res = { qtd: '', unid: '', campo: '' };
-    function take(c, nota) { res.qtd = c.n; res.unid = c.u; res.campo = c.q.slice(0, 60); if (nota) av.push(nota); }
+    function amb(t) { var m = String(t).match(/(^|[^\d.,])(\d{1,3}\.\d{3})($|[^\d.,])/); if (m) av.push('VALOR AMBIGUO "' + m[2] + '": lido como milhar; se for decimal, ajustar a mao'); }
+    function take(c, nota) { amb(c.a); res.qtd = c.n; res.unid = c.u; res.campo = c.q.slice(0, 60); if (nota) av.push(nota); }
     var c;
     if (type === 'RILTCI') {
       var h = hdr.filter(function (x) { return /^comprimento/i.test(x.header); })[0];
-      if (h) { var n = parseNum(h.value); if (n !== null) { res.qtd = n; res.unid = unitFrom(h.value) || 'm'; res.campo = 'COMPRIMENTO'; if (!unitFrom(h.value)) av.push('sem unidade, assumido m'); if (n === 345) av.push('345 m pode ser valor padrao do modelo (nao preenchido): conferir'); } }
+      if (h) { amb(h.value); var n = parseNum(h.value); if (n !== null) { res.qtd = n; res.unid = unitFrom(h.value) || 'm'; res.campo = 'COMPRIMENTO'; if (!unitFrom(h.value)) av.push('sem unidade, assumido m'); if (n === 345) av.push('345 m pode ser valor padrao do modelo (nao preenchido): conferir'); } }
       else av.push('sem COMPRIMENTO');
     } else if (type === 'RIFMI') { res.qtd = 1; res.unid = 'un'; res.campo = '1 un por relatorio';
     } else if (type === 'RIMSI' || type === 'RIMII') {
@@ -159,10 +160,11 @@
     out.sort(function (a, b) { return idx[a.relatorio] - idx[b.relatorio]; });
     return out;
   }
+  function fq(r) { var o = {}; for (var k in r) o[k] = r[k]; if (o.qtd !== '' && o.qtd != null) o.qtd = String(o.qtd).replace('.', ','); return o; }
   var COLS = ['relatorio', 'nome_sgp', 'revisao', 'status_sgp', 'tipo', 'criterio', 'qtd', 'unid', 'campo', 'avisos', 'obs'];
   function csv(rows) {
     function f(v) { v = String(v == null ? '' : v).replace(/[\r\n;]+/g, ' ').replace(/"/g, "'"); return v; }
-    return '﻿' + COLS.join(';') + '\r\n' + rows.map(function (r) { return COLS.map(function (c) { return f(r[c]); }).join(';'); }).join('\r\n');
+    return '﻿' + COLS.join(';') + '\r\n' + rows.map(fq).map(function (r) { return COLS.map(function (c) { return f(r[c]); }).join(';'); }).join('\r\n');
   }
   function baixar(rows) {
     var b = new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' });
@@ -175,7 +177,7 @@
   var old = document.getElementById('sgpq_box'); if (old) old.remove();
   var box = document.createElement('div'); box.id = 'sgpq_box';
   box.style.cssText = 'position:fixed;top:60px;right:20px;width:420px;z-index:99999;background:#fff;border:2px solid #1f4e79;border-radius:8px;padding:12px;font:13px Arial;box-shadow:0 4px 16px #0006';
-  box.innerHTML = '<b>SGP Qtd v1.1 (somente leitura)</b><br>Cole a lista de relatorios (um por linha) e clique em Ler.<br>' +
+  box.innerHTML = '<b>SGP Qtd v1.2 (somente leitura)</b><br>Cole a lista de relatorios (um por linha) e clique em Ler.<br>' +
     'Codigo do usuario SGP: <input id="sgpq_u" size="8" value="' + CFG.userId + '"> (so muda se for outro usuario)<br>' +
     '<textarea id="sgpq_t" style="width:100%;height:150px;margin:6px 0"></textarea><button id="sgpq_b">Ler e baixar CSV</button> <button id="sgpq_x">Fechar</button><div id="sgpq_s" style="margin-top:6px"></div><div style="margin-top:8px;font-size:11px;color:#555">Elaborado por: Dennis Ribeiro</div>';
   document.body.appendChild(box);
