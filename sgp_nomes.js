@@ -1,4 +1,4 @@
-/* SGP_Nomes v1.2 - encontra os nomes dos relatorios do SGP+AR a partir dos componentes (SOMENTE LEITURA).
+/* SGP_Nomes v1.3 - encontra os nomes dos relatorios do SGP+AR a partir dos componentes (SOMENTE LEITURA).
    Rodar na pagina https://web.sgpar.app/Checklist (logado), pelo favorito "SGP Nomes" ou colando no console (F12).
    Cole os componentes (um por linha). Para cada um ele busca no SGP, compara palavra por palavra
    (os numeros tem que bater) e devolve os relatorios na ULTIMA revisao, com nota e situacao.
@@ -7,9 +7,10 @@
    que o Dicionario de Dados (Anexo III-A UCR, 06/11/2025) permite para aquele item.
    v1.2: codigo no FINAL do componente (ex.: -APC, -PLAT-EL3638) tem que existir no relatorio.
    Se so existe o relatorio sem esse final, fica "AGUARDAR CRIACAO" (nao entra na lista OK).
+   v1.3: todo codigo com numero (CAM2, PS2SUL, PAR5, 22001A, EL67, 29...) tem que bater exatamente e na mesma ordem.
    Elaborado por: Dennis Ribeiro */
 (function () {
-  var VERSAO = '1.2';
+  var VERSAO = '1.3';
   var NOTA_OK = 85, NOTA_MIN = 50;
   var IGNORAR = { DE: 1, DA: 1, DO: 1, DAS: 1, DOS: 1, E: 1 };
   // Dicionario de Dados: ITEM DA PPU -> "etapa|codigo" separados por espaco
@@ -109,13 +110,16 @@
   }
   function separa(ts) {
     var n = [], w = [];
-    ts.forEach(function (t) { if (/^\d+$/.test(t)) n.push(num(t)); else if (!IGNORAR[t]) w.push(t); });
+    // codigo com numero = identificador (tem que bater exato); so letras = palavra (aceita parecida)
+    ts.forEach(function (t) { if (/^\d+$/.test(t)) n.push(num(t)); else if (/\d/.test(t)) n.push(t); else if (!IGNORAR[t]) w.push(t); });
     return { n: n, w: w };
   }
   // compara o miolo do componente com o miolo do relatorio
   function nota(corpoC, rel) {
     var C = separa(toks(corpoC)), R = separa(toks(rel.corpo));
     var nOk = C.n.join('-') === R.n.join('-') || (rel.seq && C.n.join('-') === R.n.concat([num(rel.seq)]).join('-'));
+    var kp = 0; while (kp < C.n.length && kp < R.n.length && C.n[kp] === R.n[kp]) kp++;
+    var prefOk = !nOk && kp === R.n.length && R.n.length < C.n.length; // componente tem codigo a mais (talvez no final)
     var semC = [], usado = {}, m = 0;
     if (C.w.join('') === R.w.join('')) m = R.w.length; // CABLE-RACK x CABLERACK
     else {
@@ -131,17 +135,18 @@
     else wScore = 0.5 * (2 * m / (C.w.length + R.w.length)) + 0.5 * (R.w.length ? m / R.w.length : 0);
     var sobraC = C.w.filter(function (w, k) { return !usado[k]; });
     var sobraR = R.w.filter(function (wr) { return !C.w.some(function (wc) { return simPal(wc, wr) > 0; }); });
-    var v = Math.round(100 * wScore * (nOk ? 1 : 0.5));
+    var v = Math.round(100 * wScore * (nOk || prefOk ? 1 : 0.5));
     // final do componente que o relatorio nao tem (palavra a mais no meio pode faltar; no final nao)
     var todos = C.w.join('') === R.w.join('');
-    var seqC = toks(corpoC).filter(function (t) { return !IGNORAR[t]; }), wi = 0, ult = -1;
+    var seqC = toks(corpoC).filter(function (t) { return !IGNORAR[t]; }), wi = 0, ni = 0, ult = -1;
     seqC.forEach(function (t, k) {
-      var ok = /^\d+$/.test(t) ? nOk : (todos || !!usado[wi]);
-      if (!/^\d+$/.test(t)) wi++;
+      var ok;
+      if (/\d/.test(t)) { ok = nOk || ni < kp; ni++; }
+      else { ok = todos || !!usado[wi]; wi++; }
       if (ok) ult = k;
     });
     var faltaFim = seqC.slice(ult + 1);
-    return { nota: v, numOk: nOk, sobraC: sobraC, sobraR: sobraR, faltaFim: faltaFim };
+    return { nota: v, numOk: nOk, prefOk: prefOk, sobraC: sobraC, sobraR: sobraR, faltaFim: faltaFim };
   }
 
   // agrupa por relatorio (ultima revisao) e depois por familia (corpo sem -001/-002)
@@ -166,16 +171,15 @@
       f.av = nota(corpoC, f);
       f.rels.sort(function (a, b) { return a.r.name < b.r.name ? 1 : -1; });
       return f;
-    }).filter(function (f) { return f.av.nota >= NOTA_MIN || f.av.numOk; })
+    }).filter(function (f) { return f.av.nota >= NOTA_MIN || f.av.numOk || f.av.prefOk; })
       .sort(function (a, b) { return b.av.nota - a.av.nota; });
   }
 
   // decide a situacao a partir das familias avaliadas
   function decidir(fams) {
     var todas = fams;
-    fams = fams.filter(function (f) { return f.av.numOk && f.av.nota >= NOTA_MIN; }); // numeros tem que bater
-    var semFim = fams.filter(function (f) { return f.av.faltaFim.length; });
-    fams = fams.filter(function (f) { return !f.av.faltaFim.length; });
+    var semFim = fams.filter(function (f) { return (f.av.numOk || f.av.prefOk) && f.av.faltaFim.length && f.av.nota >= NOTA_MIN; });
+    fams = fams.filter(function (f) { return f.av.numOk && !f.av.faltaFim.length && f.av.nota >= NOTA_MIN; }); // codigos tem que bater
     if (!fams.length && semFim.length) return { sit: 'AGUARDAR CRIACAO', escolhidas: [], cand: semFim.slice(0, 3), semFim: semFim };
     if (!fams.length) return { sit: 'NAO ENCONTRADO', escolhidas: [], cand: todas.slice(0, 3) };
     var top = fams[0].av.nota;
