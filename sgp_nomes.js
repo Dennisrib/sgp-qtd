@@ -1,13 +1,15 @@
-/* SGP_Nomes v1.1 - encontra os nomes dos relatorios do SGP+AR a partir dos componentes (SOMENTE LEITURA).
+/* SGP_Nomes v1.2 - encontra os nomes dos relatorios do SGP+AR a partir dos componentes (SOMENTE LEITURA).
    Rodar na pagina https://web.sgpar.app/Checklist (logado), pelo favorito "SGP Nomes" ou colando no console (F12).
    Cole os componentes (um por linha). Para cada um ele busca no SGP, compara palavra por palavra
    (os numeros tem que bater) e devolve os relatorios na ULTIMA revisao, com nota e situacao.
    Tabela De-Para: nomes que mudam entre componente e relatorio (ex.: GROU=GRACIM).
    v1.1: aceita o ITEM DA PPU ao lado do componente e so aceita relatorios com a etapa e o codigo
    que o Dicionario de Dados (Anexo III-A UCR, 06/11/2025) permite para aquele item.
+   v1.2: codigo no FINAL do componente (ex.: -APC, -PLAT-EL3638) tem que existir no relatorio.
+   Se so existe o relatorio sem esse final, fica "AGUARDAR CRIACAO" (nao entra na lista OK).
    Elaborado por: Dennis Ribeiro */
 (function () {
-  var VERSAO = '1.1';
+  var VERSAO = '1.2';
   var NOTA_OK = 85, NOTA_MIN = 50;
   var IGNORAR = { DE: 1, DA: 1, DO: 1, DAS: 1, DOS: 1, E: 1 };
   // Dicionario de Dados: ITEM DA PPU -> "etapa|codigo" separados por espaco
@@ -130,7 +132,16 @@
     var sobraC = C.w.filter(function (w, k) { return !usado[k]; });
     var sobraR = R.w.filter(function (wr) { return !C.w.some(function (wc) { return simPal(wc, wr) > 0; }); });
     var v = Math.round(100 * wScore * (nOk ? 1 : 0.5));
-    return { nota: v, numOk: nOk, sobraC: sobraC, sobraR: sobraR };
+    // final do componente que o relatorio nao tem (palavra a mais no meio pode faltar; no final nao)
+    var todos = C.w.join('') === R.w.join('');
+    var seqC = toks(corpoC).filter(function (t) { return !IGNORAR[t]; }), wi = 0, ult = -1;
+    seqC.forEach(function (t, k) {
+      var ok = /^\d+$/.test(t) ? nOk : (todos || !!usado[wi]);
+      if (!/^\d+$/.test(t)) wi++;
+      if (ok) ult = k;
+    });
+    var faltaFim = seqC.slice(ult + 1);
+    return { nota: v, numOk: nOk, sobraC: sobraC, sobraR: sobraR, faltaFim: faltaFim };
   }
 
   // agrupa por relatorio (ultima revisao) e depois por familia (corpo sem -001/-002)
@@ -163,6 +174,9 @@
   function decidir(fams) {
     var todas = fams;
     fams = fams.filter(function (f) { return f.av.numOk && f.av.nota >= NOTA_MIN; }); // numeros tem que bater
+    var semFim = fams.filter(function (f) { return f.av.faltaFim.length; });
+    fams = fams.filter(function (f) { return !f.av.faltaFim.length; });
+    if (!fams.length && semFim.length) return { sit: 'AGUARDAR CRIACAO', escolhidas: [], cand: semFim.slice(0, 3), semFim: semFim };
     if (!fams.length) return { sit: 'NAO ENCONTRADO', escolhidas: [], cand: todas.slice(0, 3) };
     var top = fams[0].av.nota;
     var escolhidas = fams.filter(function (f) { return f.av.nota === top; });
@@ -265,7 +279,8 @@
     if (d.fora) obs.push('ha relatorio com esse nome em outro item/tipo (nao usado): ' + d.fora.slice(0, 3).join(', '));
     if (d.cortado) obs.push('busca grande, resultado pode estar incompleto');
     if (d.sit === 'AMBIGUO') obs.push('mais de um relatorio com nota parecida - conferir');
-    if (d.cand.length && d.sit !== 'OK') obs.push('candidatos: ' + d.cand.map(function (f) { return f.familia + ' (' + f.av.nota + ')'; }).join(', '));
+    if (d.semFim) obs.push('existe so sem o final "' + d.semFim[0].av.faltaFim.join('-') + '": ' + d.semFim.slice(0, 2).map(function (f) { return f.familia; }).join(', ') + ' - o relatorio deste componente ainda nao foi criado');
+    if (d.cand.length && d.sit !== 'OK' && !d.semFim) obs.push('candidatos: ' + d.cand.map(function (f) { return f.familia + ' (' + f.av.nota + ')'; }).join(', '));
     if (!d.escolhidas.length) return [{ componente: comp, item_ppu: d.item, situacao: d.sit, obs: obs.concat(['buscado: ' + d.busca]).join('; '),
       sugestao_depara: d.cand.length ? sugestao(d.cand[0]) : '' }];
     var out = [];
@@ -328,7 +343,7 @@
     var uid = parseInt(document.getElementById('sgpn_u').value, 10);
     if (uid > 0) { CFG.userId = uid; try { localStorage.setItem('sgpq_uid', String(uid)); } catch (e) {} }
 
-    var rows = [], cont = { OK: 0, REVISAR: 0, AMBIGUO: 0, 'NAO ENCONTRADO': 0, ERRO: 0 };
+    var rows = [], cont = { OK: 0, REVISAR: 0, AMBIGUO: 0, 'AGUARDAR CRIACAO': 0, 'NAO ENCONTRADO': 0, ERRO: 0 };
     for (var i = 0; i < comps.length && !parar; i++) {
       st('Buscando ' + (i + 1) + '/' + comps.length + ': ' + comps[i].comp + (comps[i].item ? ' (item ' + comps[i].item + ')' : ''));
       try {
@@ -341,7 +356,7 @@
     var conf = rows.filter(function (r) { return r.situacao !== 'OK'; });
     var vistos = {};
     var txt = (parar ? 'PARADO. ' : 'Pronto. ') + comps.length + ' componente(s): OK ' + cont.OK + ', revisar ' + cont.REVISAR +
-      ', ambiguo ' + cont.AMBIGUO + ', nao encontrado ' + cont['NAO ENCONTRADO'] + (cont.ERRO ? ', erro ' + cont.ERRO : '') + '\n' +
+      ', ambiguo ' + cont.AMBIGUO + ', aguardar criacao ' + cont['AGUARDAR CRIACAO'] + ', nao encontrado ' + cont['NAO ENCONTRADO'] + (cont.ERRO ? ', erro ' + cont.ERRO : '') + '\n' +
       rows.filter(function (r) { return r.situacao === 'OK'; }).length + ' relatorio(s) OK. Use "Copiar nomes OK" ou "Baixar CSV".';
     if (conf.length) txt += '\n\nConferir:\n' + conf.filter(function (r) { var k = r.componente + r.situacao; if (vistos[k]) return false; vistos[k] = 1; return true; })
       .map(function (r) { return '- ' + r.componente + ': ' + r.situacao + (r.relatorio ? ' -> ' + r.relatorio + ' (nota ' + r.nota + ')' : '') +
